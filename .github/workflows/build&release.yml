@@ -56,6 +56,13 @@ jobs:
     strategy:
       matrix:
         os: [windows-latest, macos-15-intel, macos-latest]
+    env:
+      # Keep Nuitka's C compilation caches inside the workspace so the cache
+      # step below can persist them: ccache for gcc/clang on macOS, Nuitka's
+      # bundled clcache for MSVC on Windows.
+      NUITKA_CACHE_DIR: ${{ github.workspace }}/.cache/nuitka
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPILERCHECK: content
 
     steps:
       - name: ⬇️ Checkout code
@@ -147,48 +154,68 @@ jobs:
       - name: 📦 Install dependencies
         run: |
           uv sync
-          uv pip install pyinstaller
+
+      - name: 🧰 Ensure ccache (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          command -v ccache || brew install ccache
+          ccache --version | head -1
+
+      - name: 🧰 Cache C compilation
+        uses: actions/cache@v4
+        with:
+          path: .cache/nuitka
+          key: nuitka-${{ matrix.os }}-${{ hashFiles('src/**', 'scripts/nuitka_stdlib_includes.py', 'uv.lock', 'pyproject.toml') }}
+          restore-keys: |
+            nuitka-${{ matrix.os }}-
 
       - name: 🔨 Build ClassWidgets-2
         shell: bash
         run: |
-          uv run pyinstaller ClassWidgets-2.spec
+          mkdir -p .cache/nuitka
 
-      - name: 🧹 Remove unnecessary PySide6 files (Only Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          TARGET="dist/Class Widgets 2/PySide6"
-          JSON_FILE="$GITHUB_WORKSPACE/scripts/qt_files_clean-Windows.json"
-          
-          if [ -d "$TARGET" ]; then
-            echo "Contents of PySide6 directory (first 20 items):"
-            ls -la "$TARGET" | head -20
-            echo ""
-            
-            if [ -f "$JSON_FILE" ]; then
-              echo "Reading cleanup list from $JSON_FILE"
-              echo ""
-              
-              jq -r '.[]' "$JSON_FILE" | while IFS= read -r item; do
-              
-                item=${item%$'\r'}
-                full_path="$TARGET/$item"
-                if [ -f "$full_path" ] || [ -d "$full_path" ]; then
-                  rm -rf "$full_path"
-                  echo "Removed: $item"
-                else
-                  echo "Not found: $item"
-                fi
-              done
-              
-              echo ""
-              echo "Cleanup compleeeeeeeeeted"
-            else
-              echo "JSON file not found at $JSON_FILE, skipping cleanup"
+          args=(
+            --standalone
+            --assume-yes-for-downloads
+            --enable-plugin=pyside6
+            --include-qt-plugins=qml
+            --include-package=src
+            --include-package-data=src
+            --include-package-data=RinUI
+            --include-data-dir=assets=assets
+            --include-data-files=LICENSE=LICENSE
+            --output-dir=build/nuitka
+            --output-folder-name="Class Widgets 2"
+            --output-filename="Class Widgets 2"
+          )
+
+          # Plugins are imported dynamically, so force the same standard
+          # library surface that the old PyInstaller spec bundled. Capturing
+          # the output first makes a failure of the helper script fatal.
+          stdlib_args="$(uv run python scripts/nuitka_stdlib_includes.py)"
+          # Windows Python can emit CRLF; strip the CR so no argument ends up
+          # with a stray "\r" (Nuitka would reject "--enable-plugin=tk-inter\r").
+          stdlib_args="${stdlib_args//$'\r'/}"
+          while IFS= read -r stdlib_arg; do
+            if [[ -n "$stdlib_arg" ]]; then
+              args+=("$stdlib_arg")
             fi
+          done <<< "$stdlib_args"
+
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            args+=(--windows-console-mode=disable)
+            args+=(--windows-icon-from-ico=assets/images/logo.ico)
+            uv run --with "nuitka~=4.4" python -m nuitka "${args[@]}" src/app.py
+            mkdir -p dist
+            mv "build/nuitka/Class Widgets 2.dist" "dist/Class Widgets 2"
           else
-            echo "PySide6 directory not found at $TARGET, skipping cleanup"
+            args+=(--macos-create-app-bundle)
+            args+=(--macos-app-icon=assets/images/logo.icns)
+            uv run --with "nuitka~=4.4" python -m nuitka "${args[@]}" src/app.py
+            mkdir -p dist
+            mv "build/nuitka/Class Widgets 2.app" dist/
           fi
 
       - name: 📦 Zip build (Windows)
@@ -208,7 +235,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path "./exe-for-signing" -Force | Out-Null
-          $exe = Get-ChildItem -Path "dist/Class Widgets 2" -Filter "*.exe" | Select-Object -First 1
+          $exe = Get-Item -Path "dist/Class Widgets 2/Class Widgets 2.exe" -ErrorAction SilentlyContinue
           if ($null -eq $exe) { Write-Error "未找到待签名的可执行文件"; exit 1 }
           Copy-Item $exe.FullName -Destination "./exe-for-signing/$($exe.Name)" -Force
           echo "EXE_NAME=$($exe.Name)" >> $env:GITHUB_ENV

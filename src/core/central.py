@@ -17,6 +17,7 @@ from src.core.utils.platform import PlatformIntegration
 from src.core.themes.recovery import ThemeRecoveryController
 from src.core.crash import CrashHandler, CrashReport, PluginRecord
 from src.core.utils.safe_mode import safe_mode_requested
+from src.runtime import IS_FROZEN
 
 if TYPE_CHECKING:
     from src.core.notification.manager import NotificationManager, NotificationService
@@ -231,7 +232,7 @@ class AppCentral(QObject):  # Class Widgets 的中枢
         self._load_translator()  # 加载翻译
 
         if self.multi_instances:
-            if not (getattr(sys, "frozen", False) and sys.platform == "darwin"):
+            if not (IS_FROZEN and sys.platform == "darwin"):
                 logger.info("Not running in a frozen macOS app. Skipped single instance check.")
                 self.quit()
             self.window_manager.open_single_instance_dialog()
@@ -404,7 +405,7 @@ class AppCentral(QObject):  # Class Widgets 的中枢
             return
 
         self._restart_requested = True
-        arguments = list(sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv)
+        arguments = list(sys.argv[1:] if IS_FROZEN else sys.argv)
         if extra_argument and extra_argument not in arguments:
             arguments.append(extra_argument)
         # 崩溃后重启时 instance_guard 可能还不存在，必须容忍。

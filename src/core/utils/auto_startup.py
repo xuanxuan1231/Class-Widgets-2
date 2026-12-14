@@ -3,11 +3,12 @@ import sys
 
 from src import __app_name__
 from src.core.storage.directories import SRC_PATH
+from src.runtime import IS_FROZEN
 
 APP_NAME = __app_name__
 APP_SCRIPT = SRC_PATH / "app.py"
 APP_PATH = (
-    f'"{sys.executable}"' if getattr(sys, "frozen", False) 
+    f'"{sys.executable}"' if IS_FROZEN
     else f'"{sys.executable}" "{APP_SCRIPT}"'
 )
 IS_WINDOWS = platform.system() == "Windows"

@@ -4,6 +4,7 @@ from pathlib import Path
 from platformdirs import user_data_path
 from PySide6.QtCore import QObject, Slot
 from src import __version__
+from src.runtime import IS_FROZEN
 
 # Resource paths remain inside the application, even when it is installed read-only.
 RESOURCE_PATH = Path(getattr(sys, "_MEIPASS", Path(__file__).parents[3])).resolve()
@@ -17,7 +18,7 @@ DEFAULT_THEME = QML_PATH
 
 
 def _installation_path() -> Path:
-    if not getattr(sys, "frozen", False):
+    if not IS_FROZEN:
         return RESOURCE_PATH
 
     executable = Path(sys.executable).resolve()

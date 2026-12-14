@@ -12,6 +12,7 @@ from src.core.storage.directories import LOGS_PATH, ROOT_PATH
 from src.core.notification import NotificationProvider
 from src.core.utils.auto_startup import autostart_supported, enable_autostart, disable_autostart, is_autostart_enabled
 from src.core.utils.log_list_model import LogListModel, LogFilterProxyModel
+from src.runtime import IS_FROZEN
 
 
 class UtilsBackend(QObject):
@@ -271,7 +272,7 @@ class UtilsBackend(QObject):
         if platform.system() != "Windows":
             return False
 
-        target = Path(sys.executable) if getattr(sys, "frozen", False) else None
+        target = Path(sys.executable) if IS_FROZEN else None
         if target is None or not target.is_file():
             logger.warning("Desktop shortcut is only available for packaged builds.")
             return False
